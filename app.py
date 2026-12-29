@@ -102,7 +102,6 @@ st.markdown("""
         --pale: #f4f8fd;
     }
 
-    /* TOP CONTAINER PADDING FIX TO PREVENT TITLE CUTTING */
     .block-container { 
         padding-top: 3.5rem !important;
         padding-bottom: 1.5rem !important;
@@ -141,7 +140,6 @@ st.markdown("""
         box-shadow: 0 8px 18px rgba(11, 73, 181, 0.20) !important;
     }
 
-    /* DASHBOARD TITLE & METRIC CARDS */
     .main-title {
         font-size: 1.4rem !important;
         font-weight: 800 !important;
@@ -235,7 +233,6 @@ st.markdown("""
         border-radius: 20px !important;
     }
 
-    /* CUSTOM HTML TABLE */
     .custom-dashboard-table {
         width: 100%;
         border-collapse: collapse;
@@ -262,7 +259,16 @@ st.markdown("""
     }
     .custom-dashboard-table tr.total-row td {
         font-weight: 800 !important;
+        background-color: #f8fbff !important;
         border-top: 2px solid #aac5df !important;
+    }
+    .var-pos {
+        color: #0ba889 !important;
+        font-weight: 700 !important;
+    }
+    .var-neg {
+        color: #c43d4b !important;
+        font-weight: 700 !important;
     }
     .period-info-box {
         background-color: #eff7ff;
@@ -404,12 +410,34 @@ def format_plain_number(number):
         return str(int(round(float(number))))
     except Exception: return str(number)
 
+def format_var_pct(curr_val, prev_val):
+    try:
+        curr_f = float(curr_val or 0.0)
+        prev_f = float(prev_val or 0.0)
+        if prev_f == 0:
+            if curr_f == 0:
+                return '<span class="var-pos">0.0%</span>'
+            return '<span class="var-pos">N/A</span>'
+        pct = ((curr_f - prev_f) / abs(prev_f)) * 100.0
+        css_cls = "var-pos" if pct >= 0 else "var-neg"
+        return f'<span class="{css_cls}">{pct:+.1f}%</span>'
+    except Exception:
+        return "0.0%"
+
 def format_session(raw_s):
     s = str(raw_s).split('.')[0].strip()
     return f"{s[:4]}-{s[4:]}" if len(s) == 6 else s
 
 def parse_session(fmt_s):
     return str(fmt_s).replace('-', '').strip()
+
+def get_prev_fy_code(raw_sess):
+    s = str(raw_sess).strip()
+    if len(s) == 6 and s.isdigit():
+        start_yr = int(s[:4])
+        end_yr = int(s[4:])
+        return f"{start_yr - 1:04d}{end_yr - 1:02d}"
+    return s
 
 def safe_get_station_col(conn, table_name='booking'):
     try:
@@ -610,7 +638,6 @@ if st.sidebar.button("🔒 Logout", use_container_width=True):
 st.sidebar.markdown("---")
 st.sidebar.header("🔍 Dashboard Filters")
 
-# Station Select
 try:
     stns = load_all_stations()
     selected_station = st.sidebar.selectbox("Select Station", stns)
@@ -619,7 +646,6 @@ except Exception as e:
 
 selected_multi_stations = st.sidebar.multiselect("Select Multiple Stations (Summary Tab)", stns, default=stns[:5] if len(stns) >= 5 else stns)
 
-# Session Select
 try:
     fmt_sess = load_all_sessions()
     selected_fmt_session = st.sidebar.selectbox("Select Session", fmt_sess)
@@ -627,14 +653,20 @@ try:
 except Exception as e:
     st.error(f"Error loading sessions: {e}"); st.stop()
 
-start_yr = int(selected_raw_session[:4])
-end_yr = int(selected_raw_session[4:])
+curr_fy_raw = selected_raw_session
+prev_fy_raw = get_prev_fy_code(curr_fy_raw)
+curr_fy_fmt = format_session(curr_fy_raw)
+prev_fy_fmt = format_session(prev_fy_raw)
+
+start_yr = int(curr_fy_raw[:4]) if len(curr_fy_raw) == 6 and curr_fy_raw[:4].isdigit() else 2026
+end_yr = int(curr_fy_raw[4:]) if len(curr_fy_raw) == 6 and curr_fy_raw[4:].isdigit() else 27
 prev_raw_session = f"{start_yr - 1:04d}{end_yr - 1:02d}"
 
 filter_type = st.sidebar.radio("Time Filter Type", ["Quarterly", "6 Months", "Full Year", "Last 3 Months", "Last 6 Months", "Custom Months"])
 
 query_filters_curr = []
 query_filters_prev = []
+selected_months_ordered = []
 
 if filter_type in ["Quarterly", "6 Months", "Full Year", "Custom Months"]:
     if filter_type == "Quarterly":
@@ -647,6 +679,7 @@ if filter_type in ["Quarterly", "6 Months", "Full Year", "Custom Months"]:
     else:
         selected_months = st.sidebar.multiselect("Select Months", MONTH_ORDER, default=['Apr', 'May', 'Jun'])
 
+    selected_months_ordered = [m for m in MONTH_ORDER if m in selected_months]
     query_filters_curr = [(selected_raw_session, tuple(selected_months))]
     query_filters_prev = [(prev_raw_session, tuple(selected_months))]
     display_period_text = f"Months: {', '.join(selected_months)}"
@@ -658,12 +691,14 @@ else:
     
     if end_idx >= n_months - 1:
         curr_m_list = tuple(MONTH_ORDER[end_idx - n_months + 1 : end_idx + 1])
+        selected_months_ordered = list(curr_m_list)
         query_filters_curr = [(selected_raw_session, curr_m_list)]
         query_filters_prev = [(prev_raw_session, curr_m_list)]
     else:
         overlap_prev_count = n_months - (end_idx + 1)
         prev_m_list = tuple(MONTH_ORDER[-overlap_prev_count:])
         curr_m_list = tuple(MONTH_ORDER[:end_idx + 1])
+        selected_months_ordered = list(prev_m_list) + list(curr_m_list)
         query_filters_curr = [(prev_raw_session, prev_m_list), (selected_raw_session, curr_m_list)]
         query_filters_prev = [(f"{start_yr - 2:04d}{end_yr - 2:02d}", prev_m_list), (prev_raw_session, curr_m_list)]
 
@@ -735,7 +770,7 @@ def render_centered_metric(col, title, curr, prev, days, is_combined=False, pass
         pass_per_day = pass_val / days if days > 0 else 0
         content = f"""
             <div class="metric-card" style="border-top: 4px solid #0b49b5;">
-                <div class="metric-title">👥 COMBINED PASSENGER</div>
+                <div class="metric-title">{title}</div>
                 <div class="metric-value">₹ {format_inr(curr)}</div>
                 <div class="metric-sub">Pass: {format_plain_number(pass_val)} | P/Day: {format_plain_number(pass_per_day)}</div>
                 <div class="metric-sub">Ear/Day: ₹ {format_inr(per_day)}</div>
@@ -754,7 +789,7 @@ def render_centered_metric(col, title, curr, prev, days, is_combined=False, pass
         """
     col.markdown(content, unsafe_allow_html=True)
 
-render_centered_metric(c1, "Combined", comb_ear_curr, comb_ear_prev, total_days, is_combined=True, pass_val=comb_pass_curr)
+render_centered_metric(c1, "COMBINED (PRS & UTS)", comb_ear_curr, comb_ear_prev, total_days, is_combined=True, pass_val=comb_pass_curr)
 render_centered_metric(c2, "BOOKING EARNING", b_ear_curr, b_ear_prev, total_days)
 render_centered_metric(c3, "PRS ORG EARNING", p_ear_curr, p_ear_prev, total_days)
 render_centered_metric(c4, "GOODS FREIGHT", g_ear_curr, g_ear_prev, total_days)
@@ -763,8 +798,8 @@ render_centered_metric(c5, "PARCEL FREIGHT", pr_ear_curr, pr_ear_prev, total_day
 st.markdown("<div style='margin-bottom: 14px;'></div>", unsafe_allow_html=True)
 
 # TABS
-tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
-    "Booking", "PRS Org", "Combined Passenger", "Goods", "Parcel", "Reservation", "Multiple Stations Summary"
+tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs([
+    "Booking", "PRS Org", "Combined (PRS & UTS)", "Goods", "Parcel", "Reservation", "Multiple Stations Summary", "Comparison"
 ])
 
 def render_table_with_totals(df, title):
@@ -825,6 +860,145 @@ def render_table_with_totals(df, title):
     html_code += '</tbody></table>'
     st.markdown(html_code, unsafe_allow_html=True)
 
+def is_currency_metric_name(col_label):
+    u = col_label.upper()
+    return any(kw in u for kw in ['EARNING', 'FREIGHT', 'AMOUNT', 'CASH', 'NET'])
+
+def render_fy_comparison_table(months_list, curr_fy_code, prev_fy_code, station_code, metric_specs):
+    """
+    metric_specs: list of tuples (col_title, table_name, db_col_name)
+    """
+    curr_lbl = format_session(curr_fy_code)
+    prev_lbl = format_session(prev_fy_code)
+
+    if not months_list:
+        st.info("Please select at least one month in the sidebar filter.")
+        return
+
+    rows_data = []
+    totals_curr = {title: 0.0 for title, _, _ in metric_specs}
+    totals_prev = {title: 0.0 for title, _, _ in metric_specs}
+
+    for m in months_list:
+        row_entry = {"Month": m}
+        for title, tbl, db_col in metric_specs:
+            c_val = fetch_aggregated_metric(tbl, station_code, curr_fy_code, (m,), db_col)
+            p_val = fetch_aggregated_metric(tbl, station_code, prev_fy_code, (m,), db_col)
+            row_entry[(title, "curr")] = c_val
+            row_entry[(title, "prev")] = p_val
+            totals_curr[title] += c_val
+            totals_prev[title] += p_val
+        rows_data.append(row_entry)
+
+    # Top header row (Group titles)
+    html_code = '<table class="custom-dashboard-table"><thead>'
+    html_code += '<tr><th rowspan="2">Month</th>'
+    for title, _, _ in metric_specs:
+        html_code += f'<th colspan="3">{title}</th>'
+    html_code += '</tr>'
+
+    # Sub-header row (Current F/Y, Last F/Y, Var%)
+    html_code += '<tr>'
+    for _ in metric_specs:
+        html_code += f'<th>{curr_lbl} (Curr F/Y)</th><th>{prev_lbl} (Last F/Y)</th><th>Var %</th>'
+    html_code += '</tr></thead><tbody>'
+
+    for r in rows_data:
+        html_code += f'<tr><td><b>{r["Month"]}</b></td>'
+        for title, _, _ in metric_specs:
+            c_v = r[(title, "curr")]
+            p_v = r[(title, "prev")]
+            is_curr = is_currency_metric_name(title)
+            c_str = f"₹ {format_inr(c_v)}" if is_curr else format_plain_number(c_v)
+            p_str = f"₹ {format_inr(p_v)}" if is_curr else format_plain_number(p_v)
+            v_str = format_var_pct(c_v, p_v)
+            html_code += f'<td>{c_str}</td><td>{p_str}</td><td>{v_str}</td>'
+        html_code += '</tr>'
+
+    # Total Row
+    html_code += '<tr class="total-row"><td>TOTAL</td>'
+    for title, _, _ in metric_specs:
+        tc_v = totals_curr[title]
+        tp_v = totals_prev[title]
+        is_curr = is_currency_metric_name(title)
+        tc_str = f"₹ {format_inr(tc_v)}" if is_curr else format_plain_number(tc_v)
+        tp_str = f"₹ {format_inr(tp_v)}" if is_curr else format_plain_number(tp_v)
+        tv_str = format_var_pct(tc_v, tp_v)
+        html_code += f'<td>{tc_str}</td><td>{tp_str}</td><td>{tv_str}</td>'
+    html_code += '</tr></tbody></table>'
+
+    st.markdown(html_code, unsafe_allow_html=True)
+
+def render_combined_fy_comparison_table(months_list, curr_fy_code, prev_fy_code, station_code):
+    curr_lbl = format_session(curr_fy_code)
+    prev_lbl = format_session(prev_fy_code)
+
+    if not months_list:
+        st.info("Please select at least one month in the sidebar filter.")
+        return
+
+    rows_data = []
+    tot_pass_curr = 0.0
+    tot_pass_prev = 0.0
+    tot_earn_curr = 0.0
+    tot_earn_prev = 0.0
+
+    for m in months_list:
+        b_p_curr = fetch_aggregated_metric('booking', station_code, curr_fy_code, (m,), 'PASSENGERS')
+        p_p_curr = fetch_aggregated_metric('reservation_org', station_code, curr_fy_code, (m,), 'PASSENGERS')
+        c_pass = b_p_curr + p_p_curr
+
+        b_p_prev = fetch_aggregated_metric('booking', station_code, prev_fy_code, (m,), 'PASSENGERS')
+        p_p_prev = fetch_aggregated_metric('reservation_org', station_code, prev_fy_code, (m,), 'PASSENGERS')
+        p_pass = b_p_prev + p_p_prev
+
+        b_e_curr = fetch_aggregated_metric('booking', station_code, curr_fy_code, (m,), 'EARNING')
+        p_e_curr = fetch_aggregated_metric('reservation_org', station_code, curr_fy_code, (m,), 'EARNINGS')
+        c_earn = b_e_curr + p_e_curr
+
+        b_e_prev = fetch_aggregated_metric('booking', station_code, prev_fy_code, (m,), 'EARNING')
+        p_e_prev = fetch_aggregated_metric('reservation_org', station_code, prev_fy_code, (m,), 'EARNINGS')
+        p_earn = b_e_prev + p_e_prev
+
+        tot_pass_curr += c_pass
+        tot_pass_prev += p_pass
+        tot_earn_curr += c_earn
+        tot_earn_prev += p_earn
+
+        rows_data.append({
+            "Month": m,
+            "c_pass": c_pass, "p_pass": p_pass,
+            "c_earn": c_earn, "p_earn": p_earn
+        })
+
+    html_code = '<table class="custom-dashboard-table"><thead>'
+    html_code += f'<tr><th rowspan="2">Month</th><th colspan="3">Total Passenger (PRS + UTS)</th><th colspan="3">Total Earning (PRS + UTS)</th></tr>'
+    html_code += f'<tr><th>{curr_lbl} (Curr F/Y)</th><th>{prev_lbl} (Last F/Y)</th><th>Var %</th><th>{curr_lbl} (Curr F/Y)</th><th>{prev_lbl} (Last F/Y)</th><th>Var %</th></tr>'
+    html_code += '</thead><tbody>'
+
+    for r in rows_data:
+        html_code += (
+            f'<tr><td><b>{r["Month"]}</b></td>'
+            f'<td>{format_plain_number(r["c_pass"])}</td>'
+            f'<td>{format_plain_number(r["p_pass"])}</td>'
+            f'<td>{format_var_pct(r["c_pass"], r["p_pass"])}</td>'
+            f'<td>₹ {format_inr(r["c_earn"])}</td>'
+            f'<td>₹ {format_inr(r["p_earn"])}</td>'
+            f'<td>{format_var_pct(r["c_earn"], r["p_earn"])}</td></tr>'
+        )
+
+    html_code += (
+        f'<tr class="total-row"><td>TOTAL</td>'
+        f'<td>{format_plain_number(tot_pass_curr)}</td>'
+        f'<td>{format_plain_number(tot_pass_prev)}</td>'
+        f'<td>{format_var_pct(tot_pass_curr, tot_pass_prev)}</td>'
+        f'<td>₹ {format_inr(tot_earn_curr)}</td>'
+        f'<td>₹ {format_inr(tot_earn_prev)}</td>'
+        f'<td>{format_var_pct(tot_earn_curr, tot_earn_prev)}</td></tr>'
+    )
+    html_code += '</tbody></table>'
+    st.markdown(html_code, unsafe_allow_html=True)
+
 tuple_curr_filters = tuple(query_filters_curr)
 
 with tab1:
@@ -872,7 +1046,7 @@ with tab3:
         combined['MONTH'] = pd.Categorical(combined['MONTH'], categories=MONTH_ORDER, ordered=True)
         combined = combined.sort_values(['Fmt Session', 'MONTH']).dropna(subset=['MONTH'])
         
-        render_table_with_totals(combined, "Combined Passenger")
+        render_table_with_totals(combined, "Combined (PRS & UTS)")
     else:
         st.info("Combined data unavailable for selected period.")
 
@@ -902,3 +1076,63 @@ with tab7:
     else:
         df_multi_res = fetch_multi_station_summary(tuple(selected_multi_stations), tuple_curr_filters)
         render_table_with_totals(df_multi_res, "Multiple Stations Summary")
+
+with tab8:
+    st.markdown(
+        f'<div class="period-info-box">📊 <b>FY Comparison:</b> Station <b>{selected_station}</b> | '
+        f'Current F/Y: <b>{curr_fy_fmt}</b> vs Last F/Y: <b>{prev_fy_fmt}</b> | {display_period_text}</div>',
+        unsafe_allow_html=True
+    )
+
+    comp_head = st.selectbox(
+        "Select Head for Financial Year Comparison",
+        ["Booking", "PRS Org", "Combined (PRS & UTS)", "Goods", "Parcel", "Reservation"]
+    )
+
+    if comp_head == "Booking":
+        render_fy_comparison_table(
+            selected_months_ordered,
+            curr_fy_raw,
+            prev_fy_raw,
+            selected_station,
+            [("Passengers", "booking", "PASSENGERS"), ("Earning", "booking", "EARNING")]
+        )
+    elif comp_head == "PRS Org":
+        render_fy_comparison_table(
+            selected_months_ordered,
+            curr_fy_raw,
+            prev_fy_raw,
+            selected_station,
+            [("Passengers", "reservation_org", "PASSENGERS"), ("Earnings", "reservation_org", "EARNINGS")]
+        )
+    elif comp_head == "Combined (PRS & UTS)":
+        render_combined_fy_comparison_table(
+            selected_months_ordered,
+            curr_fy_raw,
+            prev_fy_raw,
+            selected_station
+        )
+    elif comp_head == "Goods":
+        render_fy_comparison_table(
+            selected_months_ordered,
+            curr_fy_raw,
+            prev_fy_raw,
+            selected_station,
+            [("OW Freight", "goods", "OW_FREIGHT")]
+        )
+    elif comp_head == "Parcel":
+        render_fy_comparison_table(
+            selected_months_ordered,
+            curr_fy_raw,
+            prev_fy_raw,
+            selected_station,
+            [("OW Freight", "parcel", "OW_FREIGHT")]
+        )
+    elif comp_head == "Reservation":
+        render_fy_comparison_table(
+            selected_months_ordered,
+            curr_fy_raw,
+            prev_fy_raw,
+            selected_station,
+            [("Passengers", "reservation", "PASSENGERS")]
+        )
