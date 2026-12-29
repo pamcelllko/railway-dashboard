@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 from sqlalchemy import create_engine, text
 import bcrypt
@@ -89,7 +90,7 @@ def verify_user(username, password):
     except Exception as e:
         return False, "ERROR", str(e)
 
-# ----------------- GLOBAL STYLES & LAYOUT FIXES -----------------
+# ----------------- GLOBAL STYLES, PRINT & LAYOUT FIXES -----------------
 st.markdown("""
 <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
@@ -280,6 +281,67 @@ st.markdown("""
         font-weight: 700;
         margin-bottom: 12px;
         text-align: center;
+    }
+
+    /* PRINT-ONLY HEADER (Hidden on screen, visible in A4 PDF) */
+    .print-only-header {
+        display: none;
+    }
+
+    @media print {
+        @page {
+            size: A4 landscape;
+            margin: 10mm 12mm 10mm 12mm;
+        }
+        section[data-testid="stSidebar"],
+        header[data-testid="stHeader"],
+        div[data-testid="stToolbar"],
+        div[data-testid="stDecoration"],
+        div[data-testid="stStatusWidget"],
+        button[data-baseweb="tab"],
+        div[data-baseweb="tab-list"],
+        div[data-testid="stSelectbox"] {
+            display: none !important;
+        }
+        .block-container {
+            padding: 0 !important;
+            max-width: 100% !important;
+        }
+        .print-only-header {
+            display: block !important;
+            text-align: center;
+            border-bottom: 2px solid #0b49b5;
+            padding-bottom: 6px;
+            margin-bottom: 10px;
+        }
+        .print-only-header .org-title {
+            font-size: 16px;
+            font-weight: 800;
+            color: #10234b;
+            letter-spacing: 0.5px;
+        }
+        .print-only-header .org-sub {
+            font-size: 11px;
+            font-weight: 600;
+            color: #0b49b5;
+            margin-top: 2px;
+        }
+        * {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        .metric-card {
+            box-shadow: none !important;
+            border: 1px solid #cbd5e1 !important;
+            break-inside: avoid;
+        }
+        .custom-dashboard-table {
+            font-size: 0.78rem !important;
+            break-inside: auto;
+        }
+        .custom-dashboard-table tr {
+            break-inside: avoid;
+        }
     }
 </style>
 """, unsafe_allow_html=True)
@@ -739,8 +801,16 @@ comb_pass_curr = b_pass_curr + p_pass_curr
 comb_ear_curr = b_ear_curr + p_ear_curr
 comb_ear_prev = b_ear_prev + p_ear_prev
 
+# PRINT-ONLY OFFICIAL HEADER (Visible in PDF)
+st.markdown(f"""
+    <div class="print-only-header">
+        <div class="org-title">NORTHERN RAILWAY — LUCKNOW DIVISION</div>
+        <div class="org-sub">Commercial Branch | Station Earning & Traffic Executive Report ({selected_station} | {selected_fmt_session})</div>
+    </div>
+""", unsafe_allow_html=True)
+
 # HEADER
-head_col1, head_col2 = st.columns([4, 1.1])
+head_col1, head_col2 = st.columns([3.6, 1.6])
 
 with head_col1:
     train_svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="34" height="34" style="vertical-align: middle; fill: #0b49b5; margin-right:8px;"><path d="M480 384c0 13.255-10.745 24-24 24H56c-13.255 0-24-10.745-24-24s10.745-24 24-24h400c13.255 0 24 10.745 24 24zM88 320l-48 96h432l-48-96H88zm320-192c0-35.346-28.654-64-64-64H168c-35.346 0-64 28.654-64 64v160h304V128zm-224 0h144v48H184v-48z"/></svg>"""
@@ -754,7 +824,37 @@ with head_col1:
         st.markdown(f'<div class="station-meta-info">📍 Name: <b>{stn_name}</b> | Cat: <b>{cat}</b> | CMI Sec: <b>{cmi_sec}</b> | CMI Name: <b>{cmi_name}</b></div>', unsafe_allow_html=True)
 
 with head_col2:
-    st.markdown(f'<div class="days-badge">🗓️ <b>{total_days} Days Selected</b></div>', unsafe_allow_html=True)
+    b_col1, b_col2 = st.columns([1.15, 0.85])
+    with b_col1:
+        st.markdown(f'<div class="days-badge" style="width:100%; text-align:center;">🗓️ <b>{total_days} Days Selected</b></div>', unsafe_allow_html=True)
+    with b_col2:
+        components.html(
+            """
+            <style>
+                body { margin: 0; padding: 0; overflow: hidden; background: transparent; }
+                .print-btn {
+                    width: 100%;
+                    height: 36px;
+                    background: #0b49b5;
+                    color: #ffffff;
+                    border: none;
+                    border-radius: 8px;
+                    font-family: 'Inter', Arial, sans-serif;
+                    font-size: 12.5px;
+                    font-weight: 700;
+                    cursor: pointer;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    gap: 6px;
+                    box-shadow: 0 2px 6px rgba(11, 73, 181, 0.2);
+                }
+                .print-btn:hover { background: #17366f; }
+            </style>
+            <button class="print-btn" onclick="window.parent.print();">🖨️ Print PDF</button>
+            """,
+            height=40
+        )
 
 st.markdown("<hr style='margin: 10px 0 16px 0; border:none; border-bottom:1px solid #dce4ef;'>", unsafe_allow_html=True)
 
@@ -865,9 +965,6 @@ def is_currency_metric_name(col_label):
     return any(kw in u for kw in ['EARNING', 'FREIGHT', 'AMOUNT', 'CASH', 'NET'])
 
 def render_fy_comparison_table(months_list, curr_fy_code, prev_fy_code, station_code, metric_specs):
-    """
-    metric_specs: list of tuples (col_title, table_name, db_col_name)
-    """
     curr_lbl = format_session(curr_fy_code)
     prev_lbl = format_session(prev_fy_code)
 
@@ -890,14 +987,12 @@ def render_fy_comparison_table(months_list, curr_fy_code, prev_fy_code, station_
             totals_prev[title] += p_val
         rows_data.append(row_entry)
 
-    # Top header row (Group titles)
     html_code = '<table class="custom-dashboard-table"><thead>'
     html_code += '<tr><th rowspan="2">Month</th>'
     for title, _, _ in metric_specs:
         html_code += f'<th colspan="3">{title}</th>'
     html_code += '</tr>'
 
-    # Sub-header row (Current F/Y, Last F/Y, Var%)
     html_code += '<tr>'
     for _ in metric_specs:
         html_code += f'<th>{curr_lbl} (Curr F/Y)</th><th>{prev_lbl} (Last F/Y)</th><th>Var %</th>'
@@ -915,7 +1010,6 @@ def render_fy_comparison_table(months_list, curr_fy_code, prev_fy_code, station_
             html_code += f'<td>{c_str}</td><td>{p_str}</td><td>{v_str}</td>'
         html_code += '</tr>'
 
-    # Total Row
     html_code += '<tr class="total-row"><td>TOTAL</td>'
     for title, _, _ in metric_specs:
         tc_v = totals_curr[title]
